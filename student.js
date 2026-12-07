@@ -7,6 +7,8 @@ const KEY='constelacion.app.v3', FAST=4000, STREAK_MS=3000, ROUND=20, TIMES=[5,8
 const limitOf=u=>u.infTime==null?10:u.infTime;
 const INTERVAL={1:0,2:DAY,3:3*DAY,4:7*DAY,5:21*DAY};
 const sb=window.T.client();
+const ADU=window.ADU, ADU_FAST=12000, ADU_QUICK=8000;
+const aduOf=u=>u.adu||(u.adu={lvl:1,f:{},seen:{}});
 
 /* ---------- local storage ---------- */
 let storeOK=true, S={users:{},current:null};
@@ -131,7 +133,7 @@ $('#logoutBtn').addEventListener('click',async()=>{const u=U;if(!u)return;
 /* ---------- menus ---------- */
 function skyLevel(r,now){if(!r)return's0';let c=r.b>=4?'s3':r.b>=2?'s2':'s1';if(r.b>=2&&r.d<=now)c+=' due';return c}
 function renderMenus(){if(!U)return;paintTokens();
-  if(cur==='home')renderHome();else if(cur==='mission')renderMission();else if(cur==='orbit')renderOrbit();else if(cur==='profile')renderProfile();else if(cur==='settings')renderSettings()}
+  if(cur==='home')renderHome();else if(cur==='mission')renderMission();else if(cur==='orbit')renderOrbit();else if(cur==='profile')renderProfile();else if(cur==='settings')renderSettings();else if(cur==='adult')renderAdult()}
 function go(v){show(v);renderMenus()}
 function renderHome(){const u=U;paintTokens();
   $('#homeUser').textContent=u.username;$('#homeAvatar').textContent=u.username[0].toUpperCase();
@@ -185,10 +187,17 @@ function renderProfile(){const u=U,now=Date.now();paintTokens();$('#profUser').t
   const op=u.op;$('#skyTitle').textContent=OPS[op].fun;$('#litCount').textContent=mastered(u.facts,op);
   let h='';for(let r=2;r<=10;r++)for(let c=2;c<=10;c++){const k=keyOf(op,r,c),rec=u.facts[k];h+=`<div class="cell ${skyLevel(rec,now)}" title="${r} ${OPS[op].sym} ${c}">${rec?OPS[op].res(r,c):''}</div>`}
   $('#sky').innerHTML=h}
+function renderAdult(){const A=aduOf(U);
+  $('#aduLevels').innerHTML=ADU.LEVELS.map(l=>{const n=l.pool.filter(k=>A.f[k]&&A.f[k].ok>=2).length;
+    return`<button type="button" class="lvlcard${A.lvl===l.id?' on':''}" role="radio" aria-checked="${A.lvl===l.id}" data-l="${l.id}"><b>${l.id}. ${l.name}</b><span class="small">${l.desc}</span><span class="small muted">${n} de ${l.pool.length} dominadas</span></button>`}).join('');
+  const t=Object.keys(A.seen).length;$('#aduTricks').textContent=t?`Ya conoces ${t} ${t===1?'truco':'trucos'} de cálculo mental.`:'Cada vez que salga un truco nuevo, te lo explico antes de preguntarte.'}
 function renderSettings(){$('#fxToggle').checked=fxOn()}
 $('#toProfile').addEventListener('click',()=>go('profile'));$('#rProfile').addEventListener('click',()=>go('profile'));
 $('#rSettings').addEventListener('click',()=>go('settings'));
 $('#mMission').addEventListener('click',()=>go('mission'));
+$('#mAdult').addEventListener('click',()=>go('adult'));
+$('#aduLevels').addEventListener('click',e=>{const b=e.target.closest('[data-l]');if(b){aduOf(U).lvl=+b.dataset.l;save();renderAdult()}});
+$('#aduBtn').addEventListener('click',()=>start('adu',['m']));
 $('#mReview').addEventListener('click',e=>{if(e.currentTarget.dataset.go==='rev'){const o=dueInfo(U).ops;if(o.length)return start('rev',o)}go('mission')});$('#mOrbit').addEventListener('click',()=>go('orbit'));
 document.querySelectorAll('[data-back]').forEach(b=>b.addEventListener('click',()=>go('home')));
 $('#fxToggle').addEventListener('change',e=>{S.fx=e.target.checked;save()});
@@ -205,9 +214,10 @@ let freezeTimer=null, tipTimer=null, limitTimer=null;
 function stopLimit(){clearTimeout(limitTimer);limitTimer=null;const i=$('#tbar i');i.style.transition='none';i.style.width=i.getBoundingClientRect().width+'px'}
 function start(mode,ops){fxSet(null);
   const di=dayInfo(U);
-  G={id:window.T.uuid(),mode,ops,limit:mode==='inf'?limitOf(U):0,idx:0,retry:[],recent:[],introduced:[],results:[],ups:0,upKeys:[],wait:[],before:{mins:di.mins,counted:di.today},streak:0,maxStreak:0,tu:0,start:Date.now(),q:null,input:'',locked:false,lastIntro:false,startBest:{run:bestRun(U),streak:bestStreak(U)}};
+  const adu=mode==='adu';
+  G={id:window.T.uuid(),mode,ops,lvl:adu?aduOf(U).lvl:0,fastMs:adu?ADU_FAST:FAST,quickMs:adu?ADU_QUICK:STREAK_MS,maxLen:adu?4:3,limit:mode==='inf'?limitOf(U):0,idx:0,retry:[],recent:[],introduced:[],results:[],ups:0,upKeys:[],wait:[],before:{mins:di.mins,counted:di.today},streak:0,maxStreak:0,tu:0,start:Date.now(),q:null,input:'',locked:false,lastIntro:false,startBest:{run:bestRun(U),streak:bestStreak(U)}};
   $('#dots').hidden=!isRound(mode);$('#dots').innerHTML=isRound(mode)?'<i></i>'.repeat(ROUND):'';
-  show('play');hud();next();queueSync(300)}
+  document.body.classList.toggle('adu',adu);show('play');hud();next();queueSync(300)}
 function weighted(pool){const f=U.facts;let tot=0;const w=pool.map(k=>{const x=6-(f[k]?f[k].b:0);tot+=x;return x});let r=Math.random()*tot;for(let i=0;i<pool.length;i++){r-=w[i];if(r<=0)return pool[i]}return pool[0]}
 /* Misión: one operation. Repaso del día: every operation with stars waiting; due stars first, new ones only after. */
 function pickRound(){const keys=G.ops.flatMap(op=>FACTS[op]),f=U.facts,now=Date.now(),notRecent=k=>!G.recent.includes(k);
@@ -225,7 +235,19 @@ function pickInf(){const ri=G.retry.findIndex(o=>o.at<=G.idx&&!G.recent.includes
   /* difficulty ramps up: starts with the easiest families and opens more as the run grows */
   const open=Math.min(45,10+Math.floor(G.idx/2));
   const pool=G.ops.flatMap(op=>ORDER[op].slice(0,open)).filter(k=>!G.recent.includes(k));return{k:weighted(pool)}}
+function pickAdu(){const ri=G.retry.findIndex(o=>o.at<=G.idx&&!G.recent.includes(o.k));if(ri>=0)return{k:G.retry.splice(ri,1)[0].k};
+  return{k:ADU.pick(G.lvl,aduOf(U).f,G.recent)}}
+/* Modo adultos: bigger numbers, a mental-math trick for each one. The first time a trick shows up, it is explained first. */
+function nextAdu(c){const k=c.k,[a,b]=ADU.parts(k);let x=a,y=b;if(Math.random()<.5)[x,y]=[y,x];
+  const tr=ADU.trick(a,b),A=aduOf(U);const q={k,op:'m',a,b,x,y,adu:true,ans:a*b,tr,shown:`${x} × ${y} = ${a*b}`};
+  G.q=q;G.input='';G.edited=false;G.locked=false;G.helped=false;
+  $('#q').innerHTML=`${x} × ${y}`;$('#ans').textContent='';$('#fb').textContent='';$('#fb').className='fb';$('#card').className='card';hud();
+  if(!A.seen[tr.id]){A.seen[tr.id]=Date.now();save();G.introduced.push(k);G.helped=true;
+    $('#introTag').textContent='Truco nuevo: '+tr.title;$('#introQ').textContent=q.shown;$('#introHint').textContent=tr.text;$('#introOk').textContent='Entendido, pregúntame';
+    $('#intro').hidden=false;G.locked=true;$('#introOk').focus()}
+  else shownNow()}
 function next(){clearTimeout(freezeTimer);stopLimit();if(isRound(G.mode)&&G.idx>=ROUND)return endGame();
+  if(G.mode==='adu'){const c=pickAdu();G.recent=[c.k,...G.recent].slice(0,4);G.lastIntro=false;return nextAdu(c)}
   const c=isRound(G.mode)?pickRound():pickInf();const k=c.k;G.recent=[k,...G.recent].slice(0,3);G.lastIntro=!!c.intro;
   const[op,a,b]=parts(k);let x=a,y=b;if(Math.random()<.5)[x,y]=[y,x];
   const rec=U.facts[k];const missing=(op==='m'||op==='a')&&rec&&rec.b>=3&&Math.random()<.25;
@@ -236,12 +258,12 @@ function next(){clearTimeout(freezeTimer);stopLimit();if(isRound(G.mode)&&G.idx>
   q.shown=shown;G.q=q;G.input='';G.edited=false;G.locked=false;
   $('#q').innerHTML=html;$('#ans').textContent='';$('#fb').textContent='';$('#fb').className='fb';$('#card').className='card';
   hud();
-  if(c.intro){const now=Date.now();U.facts[k]={b:1,a:0,w:0,t:0,l:now,d:now,up:0};touch(k);G.introduced.push(k);G.retry.push({k,at:G.idx+3});
+  if(c.intro){$('#introTag').textContent='Estrella nueva';$('#introOk').textContent='Listo, pregúntame';const now=Date.now();U.facts[k]={b:1,a:0,w:0,t:0,l:now,d:now,up:0};touch(k);G.introduced.push(k);G.retry.push({k,at:G.idx+3});
     $('#introQ').textContent=shown;$('#introHint').textContent=hint(q);$('#intro').hidden=false;G.locked=true;$('#introOk').focus()}
   else shownNow()}
 /* while on a streak, taking longer than STREAK_MS freezes the fire right away */
 function shownNow(){G.q.t0=performance.now();clearTimeout(freezeTimer);clearTimeout(G.lowAt);
-  if(G.streak>=3)freezeTimer=setTimeout(()=>{if(G&&!G.locked&&G.streak>=3){G.streak=0;fxFreeze();hud(true)}},STREAK_MS);
+  if(G.streak>=3)freezeTimer=setTimeout(()=>{if(G&&!G.locked&&G.streak>=3){G.streak=0;fxFreeze();hud(true)}},G.quickMs);
   /* Órbita infinita: time limit per operation, drawn as a bar that drains */
   const lim=G.mode==='inf'?G.limit:0,bar=$('#tbar'),i=bar.firstElementChild;bar.hidden=!lim;clearTimeout(limitTimer);
   if(lim){bar.classList.remove('low');i.style.transition='none';i.style.width='100%';void i.offsetWidth;i.style.transition=`width ${lim}s linear`;i.style.width='0%';
@@ -253,12 +275,13 @@ function timeUp(){limitTimer=null;if(!G||G.locked||cur!=='play')return;G.locked=
 $('#introOk').addEventListener('click',()=>{$('#intro').hidden=true;G.locked=false;shownNow()});
 function hud(bump){const n=G.streak;$('#streakIcon').innerHTML=flameFor(n);$('#streakNum').textContent=n;
   const t=tierOf(n);const box=$('#streakBox');box.className='streak'+(t?' lit t-'+t.id:'');if(bump){void box.offsetWidth;box.classList.add('bump')}
-  $('#tokenBtn').innerHTML=tokenHTML(tokensOf(U));$('#tokenBtn').disabled=tokensOf(U)<1;
+  if(G.mode==='adu'){$('#tokenBtn').innerHTML='<span class="tipbtn">💡 Truco</span>';$('#tokenBtn').disabled=false;$('#tokenBtn').setAttribute('aria-label','Ver el truco')}
+  else{$('#tokenBtn').innerHTML=tokenHTML(tokensOf(U));$('#tokenBtn').disabled=tokensOf(U)<1;$('#tokenBtn').setAttribute('aria-label','Usar un token')}
   if(isRound(G.mode)){const ds=$('#dots').children;for(let i=0;i<ROUND;i++){const r=G.results[i];ds[i].className=r?(r.tok?'tok':r.ok?(r.fast?'ok':'slow'):'bad'):(i===G.idx?'now':'')}
-    $('#playInfo').textContent=`${G.mode==='rev'?'Repaso del día':OPS[G.ops[0]].fun} · ${Math.min(G.idx+1,ROUND)} de ${ROUND}`}
+    $('#playInfo').textContent=`${G.mode==='adu'?'Modo adultos · nivel '+G.lvl:G.mode==='rev'?'Repaso del día':OPS[G.ops[0]].fun} · ${Math.min(G.idx+1,ROUND)} de ${ROUND}`}
   else $('#playInfo').textContent=`Operaciones: ${G.results.filter(r=>r.ok).length} · Récord ${G.startBest.run}`}
 function press(k){if(cur!=='play'||!G||G.locked)return;
-  if(k==='del'){G.input=G.input.slice(0,-1);G.edited=true}else if(k==='ok'){if(G.input)submit();return}else if(G.input.length<3)G.input+=k;
+  if(k==='del'){G.input=G.input.slice(0,-1);G.edited=true}else if(k==='ok'){if(G.input)submit();return}else if(G.input.length<G.maxLen)G.input+=k;
   $('#ans').textContent=G.input;
   /* typed the right answer without erasing anything: accept it right away, no OK needed */
   if(k!=='del'&&!G.edited&&parseInt(G.input,10)===G.q.ans)submit()}
@@ -267,7 +290,9 @@ document.addEventListener('keydown',e=>{if(cur!=='play'||!G)return;
   if(!$('#intro').hidden&&(e.key==='Enter'||e.key===' ')){e.preventDefault();$('#introOk').click();return}
   if(!$('#wrong').hidden&&(e.key==='Enter'||e.key===' ')){e.preventDefault();$('#wrongOk').click();return}
   if(/^[0-9]$/.test(e.key)){e.preventDefault();press(e.key)}else if(e.key==='Backspace'){e.preventDefault();press('del')}else if(e.key==='Enter'){e.preventDefault();press('ok')}});
-function record(ok,fast,el){const now=Date.now(),q=G.q;let rec=U.facts[q.k];
+function recordAdu(ok,el){const A=aduOf(U),q=G.q,now=Date.now();const r=A.f[q.k]||(A.f[q.k]={a:0,w:0,ok:0,t:0,l:0});
+  r.a++;r.l=now;if(ok){r.ok++;r.t=r.t?Math.round(r.t*.7+el*.3):Math.round(el)}else{r.w++;r.ok=0;G.retry.push({k:q.k,at:G.idx+3})}}
+function record(ok,fast,el){if(G.mode==='adu')return recordAdu(ok,el);const now=Date.now(),q=G.q;let rec=U.facts[q.k];
   if(!rec){rec=U.facts[q.k]={b:1,a:0,w:0,t:0,l:now,d:now,up:0};G.introduced.push(q.k)}
   rec.a++;rec.l=now;if(ok)rec.t=rec.t?Math.round(rec.t*.7+el*.3):Math.round(el);
   if(fast){if(rec.d<=now){if(rec.b<5){rec.b++;rec.up=now;G.ups++;G.upKeys.push(q.k)}rec.d=now+INTERVAL[rec.b]}else if(rec.b<5)G.wait.push(q.k)}
@@ -275,7 +300,7 @@ function record(ok,fast,el){const now=Date.now(),q=G.q;let rec=U.facts[q.k];
   else{rec.w++;rec.b=1;rec.d=now;G.retry.push({k:q.k,at:G.idx+3})}
   touch(q.k)}
 function submit(){G.locked=true;clearTimeout(freezeTimer);stopLimit();clearTimeout(G.lowAt);const el=performance.now()-G.q.t0,q=G.q;
-  const ok=parseInt(G.input,10)===q.ans,fast=ok&&el<=FAST,quick=ok&&el<=STREAK_MS;
+  const ok=parseInt(G.input,10)===q.ans,fast=ok&&!G.helped&&el<=G.fastMs,quick=ok&&!G.helped&&el<=G.quickMs;
   record(ok,fast,el);G.results.push({k:q.k,ok,fast,el});G.idx++;
   let bump=false;
   if(quick){const before=tierOf(G.streak);G.streak++;G.maxStreak=Math.max(G.maxStreak,G.streak);const t=tierOf(G.streak);bump=!!t&&t!==before;fxSet(t,G.streak)}
@@ -285,13 +310,17 @@ function submit(){G.locked=true;clearTimeout(freezeTimer);stopLimit();clearTimeo
   if(fast){fb.textContent=G.streak>=10?'¡En llamas!':G.streak>=5?'¡Imparable!':'¡Exacto!';fb.className='fb ok';$('#card').className='card good';setTimeout(next,450)}
   else if(ok){fb.textContent='Bien. La próxima, más rápido.';fb.className='fb slow';$('#card').className='card good';setTimeout(next,1000)}
   else showWrong(q,'Era '+q.ans)}
-function showWrong(q,tag){$('#card').className='card badc';$('#wrongTag').textContent=tag;$('#wrongQ').textContent=q.shown;$('#wrongHint').textContent=hint(q);
+function showWrong(q,tag){$('#card').className='card badc';$('#wrongTag').textContent=tag;$('#wrongQ').textContent=q.shown;$('#wrongHint').textContent=q.adu?q.tr.title+': '+q.tr.text:hint(q);
   const end=G.mode==='inf';$('#wrongNote').textContent=end?'Se acabó la órbita.':'Te la vuelvo a preguntar en un ratito.';$('#wrongOk').textContent=end?'Ver resultado':'Seguir';
   $('#wrong').hidden=false;$('#wrongOk').focus()}
 $('#wrongOk').addEventListener('click',()=>{$('#wrong').hidden=true;if(G.mode==='inf')endGame();else next()});
 /* tokens: first tap arms, second tap spends one and reveals the answer. The fact goes back to review. */
 let armed=false;
-$('#tokenBtn').addEventListener('click',()=>{if(!G||G.locked||tokensOf(U)<1)return;
+$('#tokenBtn').addEventListener('click',()=>{if(G&&G.mode==='adu'){if(G.locked)return;
+    /* Modo adultos: no tokens. The button shows the trick; the answer then does not count as "de memoria" */
+    G.helped=true;clearTimeout(freezeTimer);if(G.streak>=3)fxFreeze();if(G.streak){G.streak=0;hud()}
+    const q=G.q;$('#fb').textContent='💡 '+q.tr.title+': '+(ADU.RULES[q.tr.id]||'');$('#fb').className='fb tip';return}
+  if(!G||G.locked||tokensOf(U)<1)return;
   if(!armed){armed=true;$('#tokenTip').hidden=false;clearTimeout(tipTimer);tipTimer=setTimeout(()=>{armed=false;$('#tokenTip').hidden=true},2500);return}
   armed=false;$('#tokenTip').hidden=true;clearTimeout(tipTimer);clearTimeout(freezeTimer);stopLimit();clearTimeout(G.lowAt);
   const q=G.q;G.locked=true;G.tu++;
@@ -299,14 +328,14 @@ $('#tokenBtn').addEventListener('click',()=>{if(!G||G.locked||tokensOf(U)<1)retu
   rec.l=now;rec.b=1;rec.d=now;touch(q.k);if(isRound(G.mode))G.retry.push({k:q.k,at:G.idx+4});
   G.results.push({k:q.k,ok:false,tok:true,el:0});G.idx++;save();hud();queueSync();
   $('#ans').textContent=q.ans;$('#fb').textContent='Token usado: '+q.shown;$('#fb').className='fb tokfb';setTimeout(next,1800)});
-function quitGame(){clearTimeout(freezeTimer);stopLimit();if(G)clearTimeout(G.lowAt);fxSet(null);if(G&&G.results.length)finishSession();G=null;$('#intro').hidden=$('#wrong').hidden=true;go('home');sync()}
+function quitGame(){document.body.classList.remove('adu');clearTimeout(freezeTimer);stopLimit();if(G)clearTimeout(G.lowAt);fxSet(null);if(G&&G.results.length)finishSession();G=null;$('#intro').hidden=$('#wrong').hidden=true;go('home');sync()}
 $('#quitBtn').addEventListener('click',quitGame);
 function finishSession(){const R=G.results.filter(r=>!r.tok),c=R.filter(r=>r.ok),f=R.filter(r=>r.fast),now=Date.now();
   const n=G.results.length;
-  const pf=isRound(G.mode)&&n>=ROUND&&c.length===n&&G.tu===0;
-  const s={id:G.id,s:G.start,e:now,mode:G.mode,ops:G.ops.join(''),n,c:c.length,f:f.length,ms:c.length?Math.round(c.reduce((a,r)=>a+r.el,0)/c.length):0,nw:G.introduced.length,mk:G.maxStreak,tu:G.tu,pf};
+  const pf=isRound(G.mode)&&G.mode!=='adu'&&n>=ROUND&&c.length===n&&G.tu===0;
+  const s={id:G.id,s:G.start,e:now,mode:G.mode,ops:G.ops.join(''),n,c:c.length,f:f.length,ms:c.length?Math.round(c.reduce((a,r)=>a+r.el,0)/c.length):0,nw:G.mode==='adu'?0:G.introduced.length,mk:G.maxStreak,tu:G.tu,pf};
   U.pending.push(s);U.log.push({s:G.start,e:now});if(U.log.length>200)U.log=U.log.slice(-200);save();return s}
-function endGame(){clearTimeout(freezeTimer);stopLimit();clearTimeout(G.lowAt);fxSet(null);const s=finishSession(),inf=G.mode==='inf';
+function endGame(){document.body.classList.remove('adu');clearTimeout(freezeTimer);stopLimit();clearTimeout(G.lowAt);fxSet(null);const s=finishSession(),inf=G.mode==='inf';
   const banners=[];
   if(s.pf)banners.push('¡Misión perfecta! Ganaste medio token.');
   if(inf&&s.c>G.startBest.run)banners.push(`¡Nuevo récord: ${s.c} operaciones!`);
@@ -315,7 +344,7 @@ function endGame(){clearTimeout(freezeTimer);stopLimit();clearTimeout(G.lowAt);f
   if(G.before.mins<goalNow&&di.mins>=goalNow)banners.push('¡Cumpliste tu meta de hoy!');
   if(!G.before.counted&&di.today)banners.push(di.n>1?`Hoy ya cuenta: ¡${di.n} días seguidos!`:'Hoy ya cuenta: empezaste tu racha de días.');
   $('#endBanner').hidden=!banners.length;$('#endBanner').innerHTML=banners.map(esc).join('<br>');
-  const late=G.results.some(r=>r.late);$('#endEyebrow').textContent=inf?(late?'Órbita infinita · se acabó el tiempo':'Órbita infinita'):G.mode==='rev'?'Repaso del día':'Misión '+OPS[G.ops[0]].fun;
+  const adu=G.mode==='adu',late=G.results.some(r=>r.late);$('#endEyebrow').textContent=adu?'Modo adultos · '+ADU.LEVELS[G.lvl-1].name:inf?(late?'Órbita infinita · se acabó el tiempo':'Órbita infinita'):G.mode==='rev'?'Repaso del día':'Misión '+OPS[G.ops[0]].fun;
   $('#endTitle').textContent=inf?`${s.c} operaciones seguidas`:(s.c>=18?'¡Qué ronda, '+U.username+'!':s.c>=14?'Buen trabajo, '+U.username+'.':'Vas sumando, '+U.username+'.');
   const mins=Math.round(minutesToday(U)),goal=U.goal||10;$('#endGoal').textContent=mins>=goal?`Meta de hoy cumplida: ${mins} de ${goal} min.`:`Llevas ${mins} de ${goal} min hoy.`;
   const stats=inf?[['Operaciones',s.c],['Récord',Math.max(s.c,G.startBest.run)],['Mejor racha',`${flameFor(s.mk)}${s.mk}`]]
@@ -328,14 +357,15 @@ function endGame(){clearTimeout(freezeTimer);stopLimit();clearTimeout(G.lowAt);f
   if(waitN)tl.push(`${waitN} ${waitN===1?'respuesta de memoria espera':'respuestas de memoria esperan'} su repaso para subir: la memoria se graba de un día para otro.`);
   if(D.tom)tl.push(`Mañana tendrás ${D.tom} ${D.tom===1?'estrella lista':'estrellas listas'} para subir de nivel.`);
   $('#eTomWrap').hidden=!tl.length;$('#eTom').innerHTML=tl.map(t=>`<p>${esc(t)}</p>`).join('');
-  const fmt=k=>{const[op,a,b]=parts(k);return op==='s'?`${a+b} − ${a} = ${b}`:op==='d'?`${a*b} ÷ ${a} = ${b}`:`${a} ${OPS[op].sym} ${b} = ${OPS[op].res(a,b)}`};
-  $('#eNewWrap').hidden=inf||!G.introduced.length;$('#eNew').innerHTML=[...new Set(G.introduced)].map(k=>`<span class="chip ok">${fmt(k)}</span>`).join('');
+  const fmt=k=>{if(k[0]==='x'){const[a,b]=ADU.parts(k);return`${a} × ${b} = ${a*b}`}const[op,a,b]=parts(k);return op==='s'?`${a+b} − ${a} = ${b}`:op==='d'?`${a*b} ÷ ${a} = ${b}`:`${a} ${OPS[op].sym} ${b} = ${OPS[op].res(a,b)}`};
+  $('#eNewWrap').querySelector('h3').textContent=adu?'Trucos nuevos':'Estrellas nuevas';$('#eNewWrap').hidden=inf||!G.introduced.length;$('#eNew').innerHTML=adu?[...new Set(G.introduced.map(k=>{const[a,b]=ADU.parts(k);return ADU.trick(a,b).title}))].map(t=>`<span class="chip ok">${esc(t)}</span>`).join(''):[...new Set(G.introduced)].map(k=>`<span class="chip ok">${fmt(k)}</span>`).join('');
   const miss=[...new Set(G.results.filter(r=>!r.ok).map(r=>r.k))];
   $('#eMissWrap').hidden=!miss.length;$('#eMiss').innerHTML=miss.map(k=>`<span class="chip bad">${fmt(k)}</span>`).join('');
   $('#againBtn').dataset.mode=G.mode;$('#againBtn').dataset.ops=G.ops.join('');
   G=null;show('end');sync()}
 $('#againBtn').addEventListener('click',e=>{const m=e.currentTarget.dataset.mode;
   if(m==='rev'){const o=dueInfo(U).ops;return o.length?start('rev',o):go('mission')}
+  if(m==='adu')return start('adu',['m']);
   start(m,e.currentTarget.dataset.ops.split(''))});
 $('#endHome').addEventListener('click',()=>go('home'));
 
