@@ -347,3 +347,13 @@ body.space #space{opacity:1}
 .panel.tom p{font-weight:700}
 #v-home .modebtn{padding:18px 16px}
 @media (max-width:380px){.todaybox{padding:12px;gap:8px}.wd i{font-size:.9rem}}
+/* ---- v9: Modo adultos ---- */
+.modebtn.adult{background:linear-gradient(180deg,#7ff0d0,#1fa88a);color:#06231c}
+.lvlcards{display:flex;flex-direction:column;gap:10px}
+.lvlcard{border:1px solid var(--line);background:var(--panel2);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:3px;text-align:left;color:inherit}
+.lvlcard.on{border-color:#3fd6b0;box-shadow:0 0 0 2px #3fd6b0 inset}
+.fb.tip{color:#9ff0da;font-size:.95rem;font-weight:700;max-width:34ch}
+.tipbtn{font-weight:800;font-size:.95rem;white-space:nowrap}
+body.adu .q{font-size:clamp(2.3rem,11.5vw,4rem)}
+body.adu .overlay .hint{max-width:34ch}
+body.adu .overlay .q{font-size:clamp(1.7rem,8.5vw,2.6rem)}
